@@ -21,28 +21,39 @@ class SliderRepository extends ServiceEntityRepository
         parent::__construct($registry, Slider::class);
     }
 
-//    /**
-//     * @return Slider[] Returns an array of Slider objects
-//     */
-//    public function findByExampleField($value): array
-//    {
-//        return $this->createQueryBuilder('j')
-//            ->andWhere('j.exampleField = :val')
-//            ->setParameter('val', $value)
-//            ->orderBy('j.id', 'ASC')
-//            ->setMaxResults(10)
-//            ->getQuery()
-//            ->getResult()
-//        ;
-//    }
+    public const BREAKPOINTS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl'];
 
-//    public function findOneBySomeField($value): ?Slider
-//    {
-//        return $this->createQueryBuilder('j')
-//            ->andWhere('j.exampleField = :val')
-//            ->setParameter('val', $value)
-//            ->getQuery()
-//            ->getOneOrNullResult()
-//        ;
-//    }
+    /**
+     * Der Datensatz eines Breakpoints. Gibt es mehrere, gilt immer der älteste.
+     */
+    public function findOneByBreakpoint(int $contentElementId, string $breakpoint): ?Slider
+    {
+        return $this->findOneBy(
+            ['contentElementId' => $contentElementId, 'breakpoint' => $breakpoint],
+            ['id' => 'ASC']
+        );
+    }
+
+    /**
+     * Höchstens ein Datensatz je Breakpoint, in der Reihenfolge xs bis xxl.
+     * Formular, JavaScript und Kopieren müssen dieselben Datensätze verwenden.
+     *
+     * @return Slider[] Schlüssel ist der Breakpoint
+     */
+    public function findByContentElement(int $contentElementId): array
+    {
+        $found = [];
+        foreach ($this->findBy(['contentElementId' => $contentElementId], ['id' => 'ASC']) as $slider) {
+            $found[$slider->getBreakpoint()] ??= $slider;
+        }
+
+        $sorted = [];
+        foreach (self::BREAKPOINTS as $breakpoint) {
+            if (isset($found[$breakpoint])) {
+                $sorted[$breakpoint] = $found[$breakpoint];
+            }
+        }
+
+        return $sorted;
+    }
 }

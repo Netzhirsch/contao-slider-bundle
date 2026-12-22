@@ -58,14 +58,14 @@ class SliderStart extends ContentElement
         /** @var EntityManagerInterface $em */
         $em = System::getContainer()->get('doctrine.orm.entity_manager');
         $repo = $em->getRepository(Slider::class);
-        $slider = $repo->findOneBy(['contentElementId' => $this->id,'breakpoint' => 'xs']);
+        $slider = $repo->findOneByBreakpoint((int) $this->id, 'xs');
         if (empty($slider)) {
             $GLOBALS['TL_JAVASCRIPT'][] = $publicDir.'/bundles/contaoslider/mySlickDefault.js|static';
         } else {
             $filesDis = System::getContainer()->get(SliderService::class)->getCustomJavaScript(true);
             $GLOBALS['TL_JAVASCRIPT'][] = $filesDis.'/mySlick-ceId-'.$this->id.'-v-'.$slider->getVersion().'.js|static';
+            $em->detach($slider);
         }
-        $em->detach($slider);
         return parent::generate();
     }
 

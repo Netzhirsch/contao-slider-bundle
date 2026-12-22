@@ -6,6 +6,7 @@ use Contao\ContentModel;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Netzhirsch\ContaoSliderBundle\Entity\Slider;
+use Netzhirsch\ContaoSliderBundle\Repository\SliderRepository;
 use Netzhirsch\ContaoSliderBundle\SliderDatabase;
 
 readonly class DCAService
@@ -18,88 +19,79 @@ readonly class DCAService
     }
 
     public function cloneByContent(
-        ServiceEntityRepository $repository,
+        SliderRepository $repository,
         int $id,
         int $newId
     ): void
     {
-        $entities = $repository->findBy(['contentElementId' => $id]);
+        $entities = $repository->findByContentElement($id);
+        if (empty($entities)) {
+            foreach (SliderRepository::BREAKPOINTS as $breakpoint) {
+                $newEntity = new Slider();
+                $newEntity->setBreakpoint($breakpoint);
+                $entities[] = $newEntity;
+            }
+        }
+        $this->cloneEntities($repository, $entities, $newId);
+    }
+
+    /**
+     * @param Slider[] $entities
+     */
+    private function cloneEntities(
+        SliderRepository $repository,
+        array $entities,
+        int $newId
+    ): void {
+        // Datensätze, die bereits an der neuen ID hängen, sind Altlasten und würden die Kopie verdrängen
+        foreach ($repository->findBy(['contentElementId' => $newId]) as $stale) {
+            $this->entityManager->remove($stale);
+        }
         foreach ($entities as $entity) {
             $newEntity = clone $entity;
             $newEntity->setContentElementId($newId);
-            $this->sliderDatabase->updateSliderJavaScriptByContent($id,$newId);
             $this->entityManager->persist($newEntity);
         }
-        if (empty($entities)) {
-            $breakpoints = [
-                'xs',
-                'sm',
-                'md',
-                'lg',
-                'xl',
-                'xxl',
-            ];
-            foreach ($breakpoints as $breakpoint) {
-                $newEntity = new Slider();
-                $newEntity->setBreakpoint($breakpoint);;
-                $newEntity->setContentElementId($newId);
-                if ($newEntity->getBreakpoint() == 'xs') {
-                    $this->sliderDatabase->updateSliderJavaScriptByContent($newId);
-                }
-                $this->entityManager->persist($newEntity);
-            }
-        }
         $this->entityManager->flush();
+        // erst nach dem Speichern, sonst findet die Erzeugung die neuen Datensätze nicht
+        $this->sliderDatabase->updateSliderJavaScriptByContent($newId);
     }
 
     public function cloneByArticle(
         string $type,
         int $id,
         int $newId,
-        ServiceEntityRepository $repository,
-    )
-    {
-        $this->cloneImageOnContent($type,$id,$newId,$repository);
+        SliderRepository $repository,
+    ): void {
+        $ids = $this->contentIdsOfArticle($type, $id);
+        $newIds = $this->contentIdsOfArticle($type, $newId);
+
+        foreach ($ids as $key => $contentElementId) {
+            $entities = $repository->findByContentElement($contentElementId);
+            if (empty($entities) || !isset($newIds[$key])) {
+                continue;
+            }
+            $this->cloneEntities($repository, $entities, $newIds[$key]);
+        }
     }
 
-    private function cloneImageOnContent(
-        string $type,
-        int $id,
-        int $newId,
-        ServiceEntityRepository $repository,
-    ): void {
-        $cloneContents = ContentModel::findBy(['pid=?', 'type="'.$type.'"'],$id,['order' => 'sorting ASC'])??[];
+    /**
+     * @return int[]
+     */
+    private function contentIdsOfArticle(string $type, int $articleId): array
+    {
+        // ptable ist nötig, weil z. B. News-Inhalte dieselbe pid wie ein Artikel haben können
+        $contents = ContentModel::findBy(
+            ['pid=?', 'ptable=?', 'type=?'],
+            [$articleId, 'tl_article', $type],
+            ['order' => 'sorting ASC']
+        ) ?? [];
         $ids = [];
-        foreach ($cloneContents as $content) {
-            $ids[] = $content->id;
-        }
-        if (empty($ids)) {
-            return;
+        foreach ($contents as $content) {
+            $ids[] = (int) $content->id;
         }
 
-        $newContents = ContentModel::findBy(['pid=?', 'type="'.$type.'"'], $newId,['order' => 'sorting ASC'])??[];
-
-        $entities = $repository->findBy(['contentElementId' => $ids])??[];
-
-        if (!empty($entities)) {
-            foreach ($entities as $entity) {
-                $newContentId = null;
-                foreach ($ids as $key => $contentElementId) {
-                    $newContent = $newContents->offsetGet($key);
-                    if (empty($newContent) || $contentElementId != $entity->getContentElementId()) {
-                        continue;
-                    }
-                    $newEntity = clone $entity;
-                    $newContentId = $newContent->id;
-                    $newEntity->setContentElementId($newContentId);
-                    $this->entityManager->persist($newEntity);
-                    $this->entityManager->flush();
-                }
-                if (!empty($newContentId)) {
-                    $this->sliderDatabase->updateSliderJavaScriptByContent($newContentId);
-                }
-            }
-        }
+        return $ids;
     }
 
     public function deleteByContent(
@@ -127,10 +119,7 @@ readonly class DCAService
         int $id,
         ServiceEntityRepository $repository
     ): void {
-        $contents = ContentModel::findBy(['pid=?', 'type="'.$type.'"'],$id,['order' => 'sorting ASC'])??[];
-        foreach ($contents as $content) {
-            $ids[] = $content->id;
-        }
+        $ids = $this->contentIdsOfArticle($type, $id);
         if (empty($ids)) {
             return;
         }

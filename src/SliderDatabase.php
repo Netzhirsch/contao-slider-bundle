@@ -36,7 +36,7 @@ class SliderDatabase
         $em = $this->entityManager;
         /** @var SliderRepository $repo */
         $repo = $em->getRepository(Slider::class);
-        $slider = $repo->findOneBy(['contentElementId' => $dc->id,'breakpoint' => $breakpoint]);
+        $slider = $repo->findOneByBreakpoint((int) $dc->id, $breakpoint);
         if (empty($slider)) {
             $slider = new Slider();
             $slider->setContentElementId($dc->id);
@@ -73,7 +73,7 @@ class SliderDatabase
         $em = $this->entityManager;
         /** @var SliderRepository $repo */
         $repo = $em->getRepository(Slider::class);
-        $slider = $repo->findOneBy(['contentElementId' => $dc->id,'breakpoint' => $breakpoint]);
+        $slider = $repo->findOneByBreakpoint((int) $dc->id, $breakpoint);
         if (empty($slider)) {
             return $value;
         }
@@ -122,7 +122,7 @@ class SliderDatabase
     public function updateSliderJavaScriptByContent(int $id)
     {
         $repo = $this->entityManager->getRepository(Slider::class);
-        $sliders = $repo->findBy(['contentElementId' => $id]);
+        $sliders = $repo->findByContentElement($id);
         if (count($sliders) == 0) {
             return;
         }
